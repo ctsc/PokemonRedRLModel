@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.venv/
+
+# Never commit the ROM
+*.gb
+
+# Training artifacts live at C:\ml\pokered, but guard against accidents
+runs/
+tb/
+session_*/
+
+# Save states are ignored except deliberate test fixtures
+*.state
+!tests/fixtures/*.state
+
+# Editor / OS noise
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

@@ -1,0 +1,18 @@
+[project]
+name = "pokered-rl"
+version = "0.1.0"
+description = "From-scratch RL agent for Pokemon Red on a 6-core desktop"
+requires-python = ">=3.12,<3.13"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+pokered_rl = ["data/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
