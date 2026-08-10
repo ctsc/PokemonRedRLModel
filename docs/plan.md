@@ -57,8 +57,15 @@ directly during planning; nothing here is assumed.
 
 - OneDrive sync vs. training artifacts (resolved: split roots)
 - Python 3.14 default vs. wheel availability (resolved: explicit 3.12 interpreter path)
-- Shipped `.state` files may predate PyBoy 2.x's save format (checked in Phase 1; fallback is regenerating
-  fixtures by hand-playing)
+- ~~Shipped `.state` files may predate PyBoy 2.x's save format~~ **Resolved in Phase 1:** all four load
+  under PyBoy 2.7 (emits a benign "older version" warning). Copied to `tests/fixtures/`
+- **PyBoy 2.7 requires `sound_emulated=False`.** With no audio sink the sound buffer overruns on every
+  tick, emitting a CRITICAL log line each time (512 KB of spam in one short run) and burning throughput
+- **`pyboy.memory[a:b]` returns a `list`, not `bytes`** — wrap in `bytes()` before `np.frombuffer`
+- **Event flags are LSB-first** (pret ordering). The reference reads them MSB-first via
+  `enumerate(f"{val:08b}")`, mislabeling every flag; this is its `# TODO ... broken!` comment. Proven
+  against `has_pokedex.state`, where the player stands in Oak's lab so flag 0 "Followed Oak Into Lab"
+  must be set: LSB-first reports it set, MSB-first reports it clear
 - Reference code contains known-wrong RAM addresses in comments (`0xCFF3` etc.) — quarantined, see Appendix B
 
 ### Missing context
@@ -281,15 +288,16 @@ transcribed from verified live code paths, with known-bad addresses quarantined 
 
 ### AI Completion Criteria
 
-Do not proceed until:
+**Status: COMPLETE.** 40 tests pass in 0.32 s.
 
-- `pytest tests/test_ram.py` green across **all four** save states (party count 0 in `fast_text_start`,
-  1 in `has_pokedex`; HP ≤ max-HP everywhere; coords in range on known maps)
-- `verify_state.py` prints a fully decoded table for each state
-- `ram_diff.py` on two states prints a decoded, human-readable diff
-- `events.json` resolves at least one known flag name correctly
-- Headless screenshot is pixel-identical to the SDL2 window
-- All four states confirmed loading under PyBoy 2.4 (or regenerated fixtures committed)
+- ✅ `pytest` green across all four save states (40 tests: known values, HP ≤ max-HP, coord ranges,
+  party consistency, BCD money bounds, event-array shape, progress ordering, bit order, name resolution)
+- ✅ `verify_state.py` prints a decoded table per state
+- ✅ `ram_diff.py` prints decoded and raw-WRAM diffs with address labels
+- ✅ `events.json` resolves "Followed Oak Into Lab", "Got Starter", "Got Pokedex" in `has_pokedex`
+- ✅ Headless screenshot pixel-identical to SDL2 (`max abs diff: 0`); rendered frame visually confirmed
+  as Oak's lab
+- ✅ All four states load under PyBoy 2.7
 
 ---
 
