@@ -117,7 +117,7 @@ mystery plateau in week three.
 | Phase 0 scaffolding (`THIRD_PARTY.md`, `.gitignore`, `pyproject.toml`) | 60–90 |
 | Phase 1 RAM layer + tools + tests | 420–560 |
 | Phase 2 env + observation + config + tests | 480–650 |
-| Phase 3 reward + tests | 220–330 |
+| Phase 3 reward + tests | 220–330 (actual: ~310) |
 | Phase 4 training script + callbacks + ops | 320–450 |
 | Phase 5 experiment configs + analysis notes | 100–220 |
 
@@ -444,14 +444,24 @@ invariants target directly.
 
 ### AI Completion Criteria
 
-Do not proceed until:
+**Status: COMPLETE.** 92 tests pass in 29 s (19 new in Phase 3).
 
-- Scripted walk onto a new tile raises reward by exactly the per-tile value
-- 5,000-step scripted rollout: per-step reward delta **never negative** (asserted in a test)
-- Entering battle does not grow `seen_coords`
-- Two resets from the same state + same action sequence produce identical obs and reward streams
-- Event baseline recomputes correctly across all four start states
-- Every component logged as its own scalar
+- ✅ New tile pays exactly `tile_value()` = 0.0125; revisiting pays 0
+- ✅ 5,000-step rollout: per-step delta **never negative**
+- ✅ Battle gate verified: `seen_coords` does not grow while `in_battle` is true
+- ✅ Identical seed and actions give identical reward streams
+- ✅ Event baseline recomputes per state: all four start states begin at event reward 0
+- ✅ Components exposed separately via `info` (`event`, `badge`, `explore`, `coords_seen`)
+- ✅ Weight ratios asserted in code: badge = 400 tiles, event = 160 tiles
+
+**Bug found and fixed by the gate.** `reset()` recorded the starting tile and *then* cleared
+`seen_coords`, so the first step always paid an explore reward for standing still. `RewardTracker.reset`
+now takes the start coordinate explicitly, which removes the ordering trap rather than just reordering the
+calls. Regression test: `test_starting_tile_is_banked_at_reset`.
+
+**Sanity rollout** (6,000 random actions): from `init.state`, 134 tiles and no events, total 1.663; from
+`has_pokedex.state`, 251 tiles and **one event flag gained**, total 5.125. The event term firing under
+random actions confirms the reward can detect real story progress, not just wandering.
 
 ---
 

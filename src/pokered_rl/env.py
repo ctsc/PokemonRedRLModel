@@ -1,9 +1,8 @@
 """Gymnasium environment wrapping the Pokemon Red emulator.
 
-Reward is a fixed 0.0 in Phase 2; shaping arrives in Phase 3. Episodes end by
-truncation only. Terminating on a faint would make PPO bootstrap V=0 there,
-teaching the agent that fainting ends the world, when in fact it respawns at a
-Pokemon Center with a fully healed party.
+Episodes end by truncation only. Terminating on a faint would make PPO
+bootstrap V=0 there, teaching the agent that fainting ends the world, when in
+fact it respawns at a Pokemon Center with a fully healed party.
 """
 
 from __future__ import annotations
@@ -16,6 +15,7 @@ from . import ram
 from .config import EnvConfig
 from .emulator import Emulator
 from .obs import Observer
+from .rewards import RewardTracker
 
 PRESS = (
     WindowEvent.PRESS_ARROW_DOWN,
@@ -50,6 +50,7 @@ class PokemonRedEnv(Env):
         self.cfg = cfg or EnvConfig()
         self.emulator = Emulator(self.cfg.rom_path, headless=self.cfg.headless)
         self.observer = Observer(self.cfg, N_ACTIONS)
+        self.rewards = RewardTracker(self.cfg.reward)
 
         self.action_space = spaces.Discrete(N_ACTIONS)
         self.observation_space = self.observer.space()
@@ -73,25 +74,42 @@ class PokemonRedEnv(Env):
             self.emulator.tick(int(self.np_random.integers(self.cfg.noop_prefix_frames)), False)
 
         self.emulator.tick(1, True)
-        return self._observe(), {}
+        self.observer.note_screen(self.emulator.screen)
+
+        mem = self.emulator.memory
+        start = None if ram.in_battle(mem) else ram.coords(mem)
+        self.rewards.reset(mem, start)
+        position = self.observer.mark_visited(*start) if start is not None else None
+        return self.observer.observe(mem, position), {}
 
     def step(self, action: int):
         self._act(int(action))
         self.observer.note_action(int(action))
         self.observer.note_screen(self.emulator.screen)
 
+        mem = self.emulator.memory
+        position = self._track(mem)
+        reward = self.rewards.update(mem)
+
         truncated = self.step_count >= self.cfg.max_steps - 1
         self.step_count += 1
-        return self._observe(), 0.0, False, truncated, {}
+        return self.observer.observe(mem, position), reward, False, truncated, self._info(mem)
 
-    def _observe(self) -> dict[str, np.ndarray]:
-        mem = self.emulator.memory
-        position = None
-        # Coordinates are meaningless mid-battle, so do not record them.
-        if not ram.in_battle(mem):
-            x, y, map_id = ram.coords(mem)
-            position = self.observer.mark_visited(x, y, map_id)
-        return self.observer.observe(mem, position)
+    def _track(self, mem) -> tuple[int, int] | None:
+        """Record position for both the visited map and the explore reward.
+
+        Coordinates are meaningless mid-battle, so neither is updated then.
+        """
+        if ram.in_battle(mem):
+            return None
+        x, y, map_id = ram.coords(mem)
+        self.rewards.note_coords((x, y, map_id))
+        return self.observer.mark_visited(x, y, map_id)
+
+    def _info(self, mem) -> dict:
+        info = self.rewards.components(mem)
+        info["coords_seen"] = len(self.rewards.seen_coords)
+        return info
 
     def _act(self, action: int) -> None:
         render = not self.cfg.headless

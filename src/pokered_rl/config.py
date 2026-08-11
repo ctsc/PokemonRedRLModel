@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from .rewards import RewardConfig
+
 DEFAULT_ROM = Path(os.environ.get("POKERED_ROM", r"C:\ml\pokered\roms\PokemonRed.gb"))
 DEFAULT_OUT = Path(os.environ.get("POKERED_OUT", r"C:\ml\pokered"))
 
@@ -41,6 +43,7 @@ class EnvConfig:
     level_freqs: int = 8
 
     obs_keys: frozenset[str] = field(default_factory=lambda: ALL_OBS_KEYS)
+    reward: RewardConfig = field(default_factory=RewardConfig)
 
     def __post_init__(self) -> None:
         unknown = set(self.obs_keys) - ALL_OBS_KEYS

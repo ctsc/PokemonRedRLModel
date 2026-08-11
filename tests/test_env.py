@@ -50,9 +50,10 @@ def test_step_returns_five_tuple(env):
     env.reset(seed=0)
     obs, reward, terminated, truncated, info = env.step(0)
     assert env.observation_space.contains(obs)
-    assert reward == 0.0
+    assert reward >= 0.0
     assert terminated is False
     assert truncated is False
+    assert isinstance(info, dict)
 
 
 def test_observation_dtypes_match_space(env):
@@ -75,7 +76,7 @@ def test_random_rollout_stays_valid(env):
     env.reset(seed=0)
     for i in range(10_000):
         obs, reward, terminated, truncated, _ = env.step(env.action_space.sample())
-        assert reward == 0.0 and terminated is False
+        assert reward >= 0.0 and terminated is False
         if i % 500 == 0:
             assert env.observation_space.contains(obs)
 
