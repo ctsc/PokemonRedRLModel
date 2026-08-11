@@ -38,6 +38,23 @@ directly during planning; nothing here is assumed.
 | Python | 3.12 / 3.13 / 3.14 installed; **3.14 is default on PATH** | use 3.12 explicitly (compiled-wheel maturity; pyboy is Cython and lags CPython); never invoke bare `python` |
 | OneDrive | **actively syncing** the project's parent folder | artifacts, venv, ROM live outside it at `C:\ml\pokered\`; a sync lock mid-checkpoint kills an overnight run |
 
+### Measured throughput (Gate 2)
+
+Supersedes the original ~100 steps/sec/worker guess. Every wall-clock estimate derives from these:
+
+| configuration | steps/sec |
+|---|---|
+| single env, headless, all 7 obs keys | **560** |
+| 6 workers via `SubprocVecEnv` | **1,825 fleet** (304/worker, 3.26x single) |
+
+**≈6.6M transitions/hour, ≈52M per 8-hour night** — roughly 3x the estimate. A 163,840-step episode takes
+~9 minutes per worker, not ~27. Scaling is sublinear because the main process also runs VecEnv IPC.
+
+Per-key observation cost by ablation (noise floor ±5%): `events` +8%, `level` +6.6%, `map` +6.4%,
+`badges` +5.3%, rest inside noise. **The emulator dominates, not the observation** — all seven keys cost
+under 20% combined. This is why `np.unpackbits` mattered: the reference's per-bit Python loop would have
+inverted that ratio.
+
 ### Conventions to establish (greenfield, so we set them)
 
 - `src/pokered_rl/` package layout, `tools/` for CLI utilities, `tests/` pytest
@@ -48,10 +65,14 @@ directly during planning; nothing here is assumed.
 
 ### Reuse
 
-- **`v2/map_data.json`** — copied as reference *data* (MIT, © 2023 Peter Whidden; attribution in
-  `THIRD_PARTY.md`). A hand-assembled table of ~250 Kanto map offsets; same category as the RAM address
-  table. The only file taken. All code is written fresh.
-- Nothing else: the decision of record is learn-by-building, reference consulted read-only.
+Two **data** files only (MIT, © 2023 Peter Whidden; attribution in `THIRD_PARTY.md`). All code is written
+fresh; the decision of record is learn-by-building with the reference consulted read-only.
+
+- **`map_data.json`** — hand-assembled table of 226 Kanto map offsets, same category as the RAM address
+  table. `global_map.py` that consumes it is original, and derives the array shape from the data rather
+  than hardcoding it as the reference does.
+- **`events.json`** — event-flag names derived upstream from pret's `event_constants.asm`, which is not
+  checked out locally. `tools/build_events.py` regenerates it from that source on demand.
 
 ### Potential conflicts
 
@@ -109,8 +130,8 @@ mystery plateau in week three.
   three are verified in Phase 1, with a regeneration fallback)
 - Installed stack (pinned in `requirements.lock`): pyboy 2.7.0, SB3 2.9.0, Gymnasium 1.3.0, numpy 2.5.1,
   torch 2.13.0+cu126 — all newer than the reference's pins; API differences surface at Phase 1/2 gates
-- Throughput of ~100 steps/sec/worker is a **hypothesis**; Gate 2 replaces it with a measurement and all
-  downstream estimates update from that number
+- ~~Throughput of ~100 steps/sec/worker is a hypothesis~~ **Measured at Gate 2: 1,825 steps/sec across 6
+  workers**, ~3x the estimate. See §1
 - Machine is available overnight (~8 h blocks) but used during the day; resume-from-checkpoint is therefore
   the primary workflow, not an edge case
 - No network features: the reference's streaming/broadcast wrapper stays off (per-step outbound traffic on
@@ -358,14 +379,17 @@ assertions in tests and by the flag-gating making each key removable for bisecti
 
 Do not proceed until:
 
-- `check_env(RedEnv(cfg))` clean on the **raw env** (the reference has this commented out; do not copy that)
-- 10,000 random steps: no crash, no NaN, every key matches its declared space
-- Each of the 7 keys toggles off individually; env still runs, space shrinks correctly
-- `map` crop rendered to PNG visibly resembles a map after a scripted walk
-- **Throughput measured and recorded** (single env, then 6 via `SubprocVecEnv`); if fleet throughput is
-  under ~400 steps/sec, profile before proceeding — almost certainly the event array or an accidental
-  render, and fixing it later costs every subsequent training hour
-- Tests pass, type checks pass, no stale scaffolding left
+**Status: COMPLETE.** 73 tests pass in 19.5 s (33 new in Phase 2).
+
+- ✅ `check_env` clean on the **raw env**, first attempt
+- ✅ 10,000 random steps: no crash, no NaN, every key matches its declared space and dtype
+- ✅ All 7 keys toggle off individually; space shrinks correctly
+- ✅ `map` crop renders; visited map after a 4,000-step walk shows two correctly-offset map clusters,
+  and the 3-frame screen stack shows sprite motion between frames
+- ✅ **Throughput measured: 560 single / 1,825 fleet** — well above the 400 steps/sec profiling threshold,
+  so no optimization needed
+- ✅ Determinism verified: same seed plus same actions gives byte-identical observations
+- ✅ Real seeding implemented via `super().reset(seed=seed)`, fixing the reference's stored-but-unused seed
 
 ---
 
