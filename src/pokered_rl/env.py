@@ -11,7 +11,7 @@ import numpy as np
 from gymnasium import Env, spaces
 from pyboy.utils import WindowEvent
 
-from . import ram
+from . import progress, ram
 from .config import EnvConfig
 from .emulator import Emulator
 from .obs import Observer
@@ -80,20 +80,46 @@ class PokemonRedEnv(Env):
         start = None if ram.in_battle(mem) else ram.coords(mem)
         self.rewards.reset(mem, start)
         position = self.observer.mark_visited(*start) if start is not None else None
+
+        self.prev_coord = start
+        self.max_progress = progress.index_of(start[2]) if start else -1
+        self.move_attempts = 0
+        self.move_noops = 0
+
         return self.observer.observe(mem, position), {}
 
     def step(self, action: int):
-        self._act(int(action))
-        self.observer.note_action(int(action))
+        action = int(action)
+        self._act(action)
+        self.observer.note_action(action)
         self.observer.note_screen(self.emulator.screen)
 
         mem = self.emulator.memory
         position = self._track(mem)
         reward = self.rewards.update(mem)
+        self._update_stats(action, mem)
 
         truncated = self.step_count >= self.cfg.max_steps - 1
         self.step_count += 1
         return self.observer.observe(mem, position), reward, False, truncated, self._info(mem)
+
+    def _update_stats(self, action: int, mem) -> None:
+        """Track route progress and directional actions that moved nothing.
+
+        A high no-op rate is the signature of an agent spinning in place, which
+        is otherwise only visible as a flat learning curve.
+        """
+        if ram.in_battle(mem):
+            return
+
+        coord = ram.coords(mem)
+        if action < DIRECTIONS:
+            self.move_attempts += 1
+            if coord == self.prev_coord:
+                self.move_noops += 1
+
+        self.max_progress = max(self.max_progress, progress.index_of(coord[2]))
+        self.prev_coord = coord
 
     def _track(self, mem) -> tuple[int, int] | None:
         """Record position for both the visited map and the explore reward.
@@ -110,6 +136,21 @@ class PokemonRedEnv(Env):
         info = self.rewards.components(mem)
         info["coords_seen"] = len(self.rewards.seen_coords)
         return info
+
+    def episode_stats(self) -> dict[str, float]:
+        """Scalar summary pulled by the training callback via get_attr."""
+        mem = self.emulator.memory
+        stats = self.rewards.components(mem)
+        stats["total_reward"] = self.rewards.total
+        stats["coords_seen"] = len(self.rewards.seen_coords)
+        stats["max_map_progress"] = self.max_progress
+        stats["badges"] = ram.badge_count(mem)
+        stats["party_levels"] = sum(ram.party_levels(mem))
+        stats["events_gained"] = self.rewards.max_events
+        stats["move_noop_frac"] = (
+            self.move_noops / self.move_attempts if self.move_attempts else 0.0
+        )
+        return stats
 
     def _act(self, action: int) -> None:
         render = not self.cfg.headless

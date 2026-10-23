@@ -105,6 +105,40 @@ def test_truncates_at_max_steps():
         env.close()
 
 
+def test_vecenv_reports_truncation_for_bootstrapping():
+    """PPO must see TimeLimit.truncated, or it bootstraps V=0 at the time limit
+    and every value estimate near the episode boundary is wrong."""
+    from stable_baselines3.common.vec_env import DummyVecEnv
+
+    venv = DummyVecEnv([lambda: make_env(max_steps=3)])
+    try:
+        venv.reset()
+        infos = [venv.step([0])[3][0] for _ in range(3)]
+    finally:
+        venv.close()
+
+    assert infos[-1]["TimeLimit.truncated"] is True
+    assert "terminal_observation" in infos[-1]
+
+
+def test_episode_stats_exposes_training_metrics(env):
+    env.reset(seed=0)
+    for action in (0, 0, 2, 4):
+        env.step(action)
+    stats = env.episode_stats()
+    assert {
+        "event", "badge", "explore", "total_reward", "coords_seen",
+        "max_map_progress", "badges", "move_noop_frac",
+    } <= set(stats)
+    assert 0.0 <= stats["move_noop_frac"] <= 1.0
+
+
+def test_map_progress_tracks_the_route(env):
+    """has_pokedex starts in Oak's lab, which is route index 0."""
+    env.reset(seed=0)
+    assert env.max_progress == 0
+
+
 def test_step_offset_applies_only_to_first_episode():
     env = make_env(max_steps=10, step_offset=8)
     try:

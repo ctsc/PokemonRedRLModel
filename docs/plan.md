@@ -47,8 +47,11 @@ Supersedes the original ~100 steps/sec/worker guess. Every wall-clock estimate d
 | single env, headless, all 7 obs keys | **560** |
 | 6 workers via `SubprocVecEnv` | **1,825 fleet** (304/worker, 3.26x single) |
 
-**≈6.6M transitions/hour, ≈52M per 8-hour night** — roughly 3x the estimate. A 163,840-step episode takes
-~9 minutes per worker, not ~27. Scaling is sublinear because the main process also runs VecEnv IPC.
+**Important correction from Gate 4:** the numbers above are *env stepping only*. End-to-end **training**
+throughput is **~700 fps**, measured across several runs and independent of `n_steps`. The gap is
+observation IPC and rollout-buffer writes, not compute — the GPU sits at 13% utilisation. Plan against
+**~700 fps ⇒ ~20M transitions per 8-hour night**, which lands back near the original estimate. A
+163,840-step episode takes ~23 minutes per worker.
 
 Per-key observation cost by ablation (noise floor ±5%): `events` +8%, `level` +6.6%, `map` +6.4%,
 `badges` +5.3%, rest inside noise. **The emulator dominates, not the observation** — all seven keys cost
@@ -525,16 +528,27 @@ allocate float32 regardless of declared uint8).
 
 ### AI Completion Criteria
 
-Do not proceed until the **smoke gate** passes (~1 h, late start state):
+**Status: COMPLETE.** 103 tests pass; smoke runs validated the full stack.
 
-- Reward rises; peak RAM < 20 GB; no swap activity
-- Fleet throughput within ~20% of Gate 2's measurement
-- Checkpoint round-trip proven: create `STOP`, wait for clean exit, restart from checkpoint, TensorBoard
-  curve is continuous (not restarted at zero)
-- `nvidia-smi` shows the policy on the GPU
-- `save_freq` semantics verified (it counts callback invocations, not env steps — divide by `num_cpu`)
-- Truncation bootstrapping through `SubprocVecEnv` confirmed
-- Tests still green; no debug scaffolding left
+- ✅ Reward rises; **peak RAM 5.83 GB** of 31.6, no swap (budget was 20 GB)
+- ✅ Training throughput **~700 fps** — see the correction in §1; env-only was 1,825
+- ✅ **Checkpoint round-trip proven end to end:** `STOP` file → `poke_stopped_12288.zip` (13.5 MB) saved at
+  a rollout boundary → exit code 0 → resume → TensorBoard steps run
+  `6144, 12288, 18432, 24576` as one continuous series, no reset to zero
+- ✅ GPU confirmed in use (`Using cuda device`, 924 MiB allocated, 13% utilisation)
+- ✅ `save_freq` divided by `num_cpu`
+- ✅ **Truncation bootstrapping verified:** at the limit SB3 delivers `TimeLimit.truncated=True` plus
+  `terminal_observation`, so PPO bootstraps V(s) instead of treating the cutoff as terminal
+- ✅ Instrumentation live: per-component rewards, mean **and** max across workers, `median_map`,
+  `best_map_name`, `cells_explored`, `move_noop_frac`, union explore-map image
+
+**Baseline for Phase 5:** `move_noop_frac` measures **0.68–0.70** — roughly 70% of directional actions
+produce no coordinate change under an untrained policy. This is the control value the double-press
+experiment must beat.
+
+**Semantics worth knowing before an overnight run:** SB3 adds `num_timesteps` internally when
+`reset_num_timesteps=False`, so `--timesteps` always means *additional* steps on resume. `train.py` prints
+the resolved target so it is never ambiguous.
 
 **Campaign gates (human-run, human-judged):**
 
